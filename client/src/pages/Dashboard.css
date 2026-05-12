@@ -305,6 +305,53 @@
   color: var(--text-muted);
 }
 
+/* Auto Analysis Bar */
+.auto-analysis-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: rgba(124, 92, 252, 0.05);
+  border: 1px solid rgba(124, 92, 252, 0.15);
+  padding: 12px 24px;
+  border-radius: 16px;
+  margin-bottom: 32px;
+  font-size: 13px;
+  backdrop-filter: blur(10px);
+}
+
+.auto-analysis-bar .indicator {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.auto-analysis-bar .indicator b {
+  color: var(--primary);
+}
+
+.auto-analysis-bar .last-run {
+  color: var(--text-muted);
+}
+
+.pulse {
+  color: var(--primary);
+  animation: pulse-ring 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+
+@keyframes pulse-ring {
+
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+
+  50% {
+    opacity: 0.5;
+    transform: scale(1.1);
+  }
+}
+
 .main-controls {
   display: flex;
   gap: 16px;

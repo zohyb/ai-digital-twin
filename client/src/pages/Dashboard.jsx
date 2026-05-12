@@ -6,7 +6,7 @@ import { BarChart, Bar, XAxis, YAxis, Tooltip, PieChart, Pie, Cell, ResponsiveCo
 import {
   FiActivity, FiZap, FiCheckCircle, FiLogOut, FiSettings,
   FiPlay, FiSquare, FiBarChart2, FiPieChart, FiUser,
-  FiAlertTriangle, FiCheck, FiX
+  FiAlertTriangle, FiCheck, FiX, FiClock
 } from 'react-icons/fi';
 import './Dashboard.css';
 
@@ -14,15 +14,30 @@ const COLORS = ['#7c5cfc', '#a855f7', '#06b6d4', '#f59e0b', '#ef4444', '#10b981'
 
 export default function Dashboard() {
   const { user, logout, updateMode } = useContext(AuthContext);
-  const { alert, clearAlert } = useContext(SocketContext);
+  const { alert, setAlert, clearAlert } = useContext(SocketContext);
   const [stats, setStats] = useState(null);
   const [tracking, setTracking] = useState(false);
   const [analyzing, setAnalyzing] = useState(false);
   const [showModes, setShowModes] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
+  const [lastAnalysis, setLastAnalysis] = useState(new Date());
 
   useEffect(() => {
     loadStats();
+
+    // Auto-analysis every 30 minutes
+    const analysisInterval = setInterval(() => {
+      console.log('Running auto-analysis...');
+      runAnalysis();
+    }, 5 * 60 * 1000);
+
+    // Refresh stats every 5 minutes
+    const statsInterval = setInterval(loadStats, 5 * 60 * 1000);
+
+    return () => {
+      clearInterval(analysisInterval);
+      clearInterval(statsInterval);
+    };
   }, []);
 
   const loadStats = async () => {
@@ -48,12 +63,26 @@ export default function Dashboard() {
   };
 
   const runAnalysis = async () => {
+    if (analyzing) return;
     setAnalyzing(true);
+    console.log('[Dashboard] Starting analysis...');
     try {
-      await API.post('/activity/analyze');
+      const res = await API.post('/activity/analyze');
+      const result = res.data;
+      console.log('[Dashboard] Analysis Result:', result);
+
+      // Manually trigger alert if intervention is in the response
+      if (result && result.interventionTriggered) {
+        console.log('[Dashboard] Intervention triggered! Setting alert...');
+        setAlert(result);
+      } else {
+        console.log('[Dashboard] No intervention needed.');
+      }
+
+      setLastAnalysis(new Date());
       loadStats();
     } catch (err) {
-      console.error('Analysis failed');
+      console.error('[Dashboard] Analysis failed:', err);
     }
     setAnalyzing(false);
   };
@@ -204,6 +233,17 @@ export default function Dashboard() {
           </div>
         </header>
 
+        {/* Auto-analysis Indicator */}
+        <div className="auto-analysis-bar">
+          <div className="indicator">
+            <FiClock className="pulse" />
+            <span>Auto-Analysis: <b>Enabled (Every 5m)</b></span>
+          </div>
+          <div className="last-run">
+            Last run: {lastAnalysis.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+          </div>
+        </div>
+
         {/* Stats cards */}
         <section className="stats-container">
           <div className="glass-card stat-card">
@@ -306,32 +346,32 @@ export default function Dashboard() {
             <div className="chart-wrapper">
               {interventionData.length > 0 ? (
                 <ResponsiveContainer width="100%" height={320}>
-                    <PieChart>
-                      <Pie
-                        data={interventionData}
-                        dataKey="value"
-                        nameKey="name"
-                        cx="50%"
-                        cy="50%"
-                        innerRadius={60}
-                        outerRadius={100}
-                        paddingAngle={8}
-                        stroke="none"
-                        onMouseEnter={(_, index) => setActiveIndex(index)}
-                        onMouseLeave={() => setActiveIndex(-1)}
-                      >
-                        {interventionData.map((_, i) => (
-                          <Cell 
-                            key={i} 
-                            fill={COLORS[i % COLORS.length]} 
-                            style={{ 
-                              filter: activeIndex === i ? 'brightness(0.7)' : 'none',
-                              transition: 'all 0.3s ease',
-                              cursor: 'pointer'
-                            }}
-                          />
-                        ))}
-                      </Pie>
+                  <PieChart>
+                    <Pie
+                      data={interventionData}
+                      dataKey="value"
+                      nameKey="name"
+                      cx="50%"
+                      cy="50%"
+                      innerRadius={60}
+                      outerRadius={100}
+                      paddingAngle={8}
+                      stroke="none"
+                      onMouseEnter={(_, index) => setActiveIndex(index)}
+                      onMouseLeave={() => setActiveIndex(-1)}
+                    >
+                      {interventionData.map((_, i) => (
+                        <Cell
+                          key={i}
+                          fill={COLORS[i % COLORS.length]}
+                          style={{
+                            filter: activeIndex === i ? 'brightness(0.7)' : 'none',
+                            transition: 'all 0.3s ease',
+                            cursor: 'pointer'
+                          }}
+                        />
+                      ))}
+                    </Pie>
                     <Tooltip
                       contentStyle={{
                         background: 'rgba(20, 20, 30, 0.9)',

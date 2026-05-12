@@ -29,7 +29,7 @@ export function SocketProvider({ children }) {
   const clearAlert = () => setAlert(null);
 
   return (
-    <SocketContext.Provider value={{ socket, alert, clearAlert }}>
+    <SocketContext.Provider value={{ socket, alert, setAlert, clearAlert }}>
       {children}
     </SocketContext.Provider>
   );

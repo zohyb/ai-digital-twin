@@ -33,6 +33,7 @@ router.get('/logs', verifyToken, async (req, res) => {
 
 // Analyze behavior
 router.post('/analyze', verifyToken, async (req, res) => {
+  console.log(`[Analyze] Request received from user: ${req.userId}`);
   try {
     const fifteenMinAgo = new Date(Date.now() - 15 * 60 * 1000);
     const logs = await ActivityLog.find({ userId: req.userId, timestamp: { $gte: fifteenMinAgo } }).sort({ timestamp: -1 });
@@ -47,12 +48,17 @@ router.post('/analyze', verifyToken, async (req, res) => {
     const result = await analyzeActivity(logs, mode);
 
     if (result && result.interventionTriggered) {
+      console.log(`[Intervention] Triggered for user ${req.userId}: ${result.interventionMessage}`);
       const intervention = new Intervention({
         userId: req.userId,
         ...result
       });
       const saved = await intervention.save();
-      sendAlert(req.userId, { ...result, id: saved._id });
+      const finalResult = { ...result, id: saved._id };
+      sendAlert(req.userId, finalResult);
+      return res.json(finalResult);
+    } else {
+      console.log(`[Analysis] Complete for user ${req.userId}, no intervention triggered.`);
     }
 
     res.json(result || { message: 'Analysis complete, no issues found' });
