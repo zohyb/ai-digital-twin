@@ -1,6 +1,6 @@
 const axios = require('axios');
 
-const OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions';
+const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions';
 
 const SYSTEM_PROMPT = `You are a "Digital Behavior Twin" AI assistant. You analyze a user's active desktop application logs to understand their productivity patterns.
 
@@ -24,20 +24,21 @@ JSON format:
 async function analyzeActivity(logs, mode) {
   try {
     const response = await axios.post(
-      OPENROUTER_URL,
+      GROQ_URL,
       {
-        model: 'google/gemini-2.0-flash-001',
+        model: 'llama-3.1-8b-instant',
         messages: [
           { role: 'system', content: SYSTEM_PROMPT },
           {
             role: 'user',
             content: `Intervention Mode: ${mode}\nRecent Activity:\n${JSON.stringify(logs)}`
           }
-        ]
+        ],
+        response_format: { type: 'json_object' }
       },
       {
         headers: {
-          Authorization: `Bearer ${process.env.OPENROUTER_API_KEY}`,
+          Authorization: `Bearer ${process.env.GROQ_API_KEY}`,
           'Content-Type': 'application/json'
         }
       }
@@ -48,7 +49,7 @@ async function analyzeActivity(logs, mode) {
     const clean = text.replace(/```json\n?|\n?```/g, '').trim();
     return JSON.parse(clean);
   } catch (err) {
-    console.error('OpenRouter error:', err.message);
+    console.error('Groq error:', err.response?.data || err.message);
     return null;
   }
 }
