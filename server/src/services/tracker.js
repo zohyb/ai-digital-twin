@@ -24,7 +24,7 @@ function startTracking(userId) {
     } catch (err) {
       console.error('[Tracker] Error:', err.message);
     }
-  }, 10000); // 10 seconds for testing
+  }, 30000); // 30 seconds
 }
 
 function stopTracking() {

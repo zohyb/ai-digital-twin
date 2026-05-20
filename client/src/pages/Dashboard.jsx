@@ -13,32 +13,69 @@ import './Dashboard.css';
 const COLORS = ['#7c5cfc', '#a855f7', '#06b6d4', '#f59e0b', '#ef4444', '#10b981', '#ec4899'];
 
 export default function Dashboard() {
-  const { user, logout, updateMode } = useContext(AuthContext);
+  const { user, logout } = useContext(AuthContext);
   const { alert, setAlert, clearAlert } = useContext(SocketContext);
   const [stats, setStats] = useState(null);
   const [tracking, setTracking] = useState(false);
   const [analyzing, setAnalyzing] = useState(false);
-  const [showModes, setShowModes] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
   const [lastAnalysis, setLastAnalysis] = useState(new Date());
+  const [analysisIntervalTime, setAnalysisIntervalTime] = useState(5); // Auto-analysis interval in minutes
+
+  // Modal states
+  const [activeModal, setActiveModal] = useState(null); // 'activity' | 'interventions' | 'focus' | null
+  const [modalLoading, setModalLoading] = useState(false);
+  const [modalData, setModalData] = useState([]);
 
   useEffect(() => {
     loadStats();
-
-    // Auto-analysis every 30 minutes
-    const analysisInterval = setInterval(() => {
-      console.log('Running auto-analysis...');
-      runAnalysis();
-    }, 5 * 60 * 1000);
 
     // Refresh stats every 5 minutes
     const statsInterval = setInterval(loadStats, 5 * 60 * 1000);
 
     return () => {
-      clearInterval(analysisInterval);
       clearInterval(statsInterval);
     };
   }, []);
+
+  useEffect(() => {
+    if (analysisIntervalTime <= 0) return;
+
+    console.log(`[Dashboard] Scheduling auto-analysis every ${analysisIntervalTime} minutes`);
+    const analysisInterval = setInterval(() => {
+      console.log('Running auto-analysis...');
+      runAnalysis();
+    }, analysisIntervalTime * 60 * 1000);
+
+    return () => {
+      clearInterval(analysisInterval);
+    };
+  }, [analysisIntervalTime]);
+
+  // Request browser Notification permissions on mount
+  useEffect(() => {
+    if ('Notification' in window && Notification.permission === 'default') {
+      Notification.requestPermission();
+    }
+  }, []);
+
+  // Send system notification when alert changes
+  useEffect(() => {
+    if (alert) {
+      console.log('[Dashboard] Alert detected. Triggering system notification.');
+      if ('Notification' in window && Notification.permission === 'granted') {
+        try {
+          new Notification('Behavior Twin Alert', {
+            body: alert.interventionMessage || 'Distraction detected. Please review your active task.',
+            icon: '/favicon.ico',
+            tag: 'intervention'
+          });
+        } catch (err) {
+          console.error('[Dashboard] Failed to trigger notification:', err);
+        }
+      }
+    }
+  }, [alert]);
 
   const loadStats = async () => {
     try {
@@ -46,6 +83,25 @@ export default function Dashboard() {
       setStats(res.data);
     } catch (err) {
       console.error('Failed to load stats');
+    }
+  };
+
+  const handleCardClick = async (type) => {
+    setActiveModal(type);
+    setModalLoading(true);
+    setModalData([]);
+    try {
+      if (type === 'activity') {
+        const res = await API.get('/activity/logs');
+        setModalData(res.data);
+      } else if (type === 'interventions' || type === 'focus') {
+        const res = await API.get('/activity/interventions');
+        setModalData(res.data);
+      }
+    } catch (err) {
+      console.error(`Failed to fetch data for ${type} modal`, err);
+    } finally {
+      setModalLoading(false);
     }
   };
 
@@ -101,8 +157,8 @@ export default function Dashboard() {
 
   const appData = stats?.appUsage
     ? Object.entries(stats.appUsage)
-      .map(([name, count]) => ({ name, count }))
-      .sort((a, b) => b.count - a.count)
+      .map(([name, minutes]) => ({ name, minutes }))
+      .sort((a, b) => b.minutes - a.minutes)
       .slice(0, 7)
     : [];
 
@@ -165,40 +221,12 @@ export default function Dashboard() {
           </div>
 
           <div className="nav-actions">
-            <div className="user-profile">
+            <div className="user-profile" style={{ borderRight: 'none', paddingRight: 0 }}>
               <FiUser className="user-icon" />
               <div className="user-info">
                 <span className="name">{user?.name}</span>
                 <span className="status">Active</span>
               </div>
-            </div>
-
-            <div
-              className="custom-dropdown"
-              onMouseEnter={() => setShowModes(true)}
-              onMouseLeave={() => setShowModes(false)}
-            >
-              <div className="dropdown-trigger" onClick={() => setShowModes(!showModes)}>
-                <FiSettings className={showModes ? 'spin' : ''} />
-                <span>{user?.interventionMode || 'Soft'} Mode</span>
-                <FiActivity className="chevron" />
-              </div>
-
-              {showModes && (
-                <div className="dropdown-list">
-                  {['Soft', 'Strict', 'Silent'].map((mode) => (
-                    <div
-                      key={mode}
-                      className={`dropdown-item ${user?.interventionMode === mode ? 'active' : ''}`}
-                      onClick={() => { updateMode(mode); setShowModes(false); }}
-                    >
-                      <span className={`dot ${mode.toLowerCase()}`}></span>
-                      {mode} Mode
-                      {user?.interventionMode === mode && <FiCheck className="check" />}
-                    </div>
-                  ))}
-                </div>
-              )}
             </div>
 
             <button onClick={logout} className="btn-icon-logout" title="Logout">
@@ -230,6 +258,7 @@ export default function Dashboard() {
             >
               {analyzing ? 'Analyzing...' : <><FiZap /> Run AI Analysis</>}
             </button>
+
           </div>
         </header>
 
@@ -237,7 +266,21 @@ export default function Dashboard() {
         <div className="auto-analysis-bar">
           <div className="indicator">
             <FiClock className="pulse" />
-            <span>Auto-Analysis: <b>Enabled (Every 5m)</b></span>
+            <span>
+              Auto-Analysis: 
+              <select
+                value={analysisIntervalTime}
+                onChange={(e) => setAnalysisIntervalTime(Number(e.target.value))}
+                className="interval-select"
+              >
+                <option value={1}>Every 1 Minute</option>
+                <option value={3}>Every 3 Minutes</option>
+                <option value={5}>Every 5 Minutes</option>
+                <option value={10}>Every 10 Minutes</option>
+                <option value={15}>Every 15 Minutes</option>
+                <option value={30}>Every 30 Minutes</option>
+              </select>
+            </span>
           </div>
           <div className="last-run">
             Last run: {lastAnalysis.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
@@ -246,7 +289,7 @@ export default function Dashboard() {
 
         {/* Stats cards */}
         <section className="stats-container">
-          <div className="glass-card stat-card">
+          <div className="glass-card stat-card clickable" onClick={() => handleCardClick('activity')}>
             <div className="stat-icon purple"><FiBarChart2 /></div>
             <div className="stat-content">
               <label>Today's Activity</label>
@@ -257,7 +300,7 @@ export default function Dashboard() {
             </div>
           </div>
 
-          <div className="glass-card stat-card">
+          <div className="glass-card stat-card clickable" onClick={() => handleCardClick('interventions')}>
             <div className="stat-icon blue"><FiZap /></div>
             <div className="stat-content">
               <label>AI Interventions</label>
@@ -268,7 +311,7 @@ export default function Dashboard() {
             </div>
           </div>
 
-          <div className="glass-card stat-card">
+          <div className="glass-card stat-card clickable" onClick={() => handleCardClick('focus')}>
             <div className="stat-icon green"><FiCheckCircle /></div>
             <div className="stat-content">
               <label>Focus Success Rate</label>
@@ -320,7 +363,7 @@ export default function Dashboard() {
                       itemStyle={{ color: '#fff', fontWeight: 600 }}
                       cursor={{ fill: 'rgba(255, 255, 255, 0.03)' }}
                     />
-                    <Bar dataKey="count" fill="url(#colorBar)" radius={[10, 10, 10, 10]} maxBarSize={30} />
+                    <Bar dataKey="minutes" fill="url(#colorBar)" radius={[10, 10, 10, 10]} maxBarSize={30} />
                     <defs>
                       <linearGradient id="colorBar" x1="0" y1="0" x2="0" y2="1">
                         <stop offset="0%" stopColor="#7c5cfc" stopOpacity={1} />
@@ -402,6 +445,203 @@ export default function Dashboard() {
           </div>
         </section>
       </main>
+
+      {/* Modal overlays */}
+      {activeModal && (
+        <div className="detail-modal-overlay" onClick={() => setActiveModal(null)}>
+          <div className="detail-modal-card" onClick={(e) => e.stopPropagation()}>
+            <button className="detail-modal-close" onClick={() => setActiveModal(null)}>
+              <FiX />
+            </button>
+            
+            {activeModal === 'activity' && (
+              <>
+                <div className="detail-modal-header">
+                  <div className="detail-modal-icon-wrapper purple">
+                    <FiBarChart2 />
+                  </div>
+                  <div>
+                    <h3>Today's Activities</h3>
+                    <p className="detail-modal-subtitle">All logged window and application states for today</p>
+                  </div>
+                </div>
+                
+                <div className="detail-modal-body">
+                  {modalLoading ? (
+                    <div className="modal-loading-wrapper">
+                      <div className="loading-spinner"></div>
+                      <span>Fetching logs...</span>
+                    </div>
+                  ) : modalData.length === 0 ? (
+                    <div className="modal-empty-state">
+                      <FiActivity />
+                      <p>No logged activities found for today.</p>
+                    </div>
+                  ) : (
+                    <div className="activity-logs-table-wrapper">
+                      <table className="activity-logs-table">
+                        <thead>
+                          <tr>
+                            <th>Time</th>
+                            <th>Application</th>
+                            <th>Window Title</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {modalData.map((log) => (
+                            <tr key={log._id}>
+                              <td className="log-time">
+                                {new Date(log.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+                              </td>
+                              <td className="log-app">{log.appName}</td>
+                              <td className="log-title">{log.windowTitle || '-'}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              </>
+            )}
+
+            {activeModal === 'interventions' && (
+              <>
+                <div className="detail-modal-header">
+                  <div className="detail-modal-icon-wrapper blue">
+                    <FiZap />
+                  </div>
+                  <div>
+                    <h3>AI Interventions</h3>
+                    <p className="detail-modal-subtitle">Log of triggered AI behavior corrections</p>
+                  </div>
+                </div>
+                
+                <div className="detail-modal-body">
+                  {modalLoading ? (
+                    <div className="modal-loading-wrapper">
+                      <div className="loading-spinner"></div>
+                      <span>Loading interventions...</span>
+                    </div>
+                  ) : modalData.length === 0 ? (
+                    <div className="modal-empty-state">
+                      <FiZap />
+                      <p>No interventions have been triggered yet.</p>
+                    </div>
+                  ) : (
+                    <div className="interventions-list">
+                      {modalData.map((item) => (
+                        <div key={item._id} className="intervention-item">
+                          <div className="intervention-item-header">
+                            <span className="intervention-time">
+                              {new Date(item.createdAt).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                            </span>
+                            <span className={`status-badge ${item.userResponse}`}>
+                              {item.userResponse.charAt(0).toUpperCase() + item.userResponse.slice(1)}
+                            </span>
+                          </div>
+                          
+                          <p className="intervention-message">"{item.interventionMessage}"</p>
+                          
+                          <div className="intervention-meta-grid">
+                            <div>
+                              <span className="meta-label">Category:</span>
+                              <span className="meta-val">{item.category || 'N/A'}</span>
+                            </div>
+                            <div>
+                              <span className="meta-label">Distraction Score:</span>
+                              <span className="meta-val">{(item.distractionScore * 100).toFixed(0)}%</span>
+                            </div>
+                          </div>
+                          
+                          {item.reasoning && (
+                            <div className="intervention-reasoning">
+                              <strong>AI Reasoning:</strong> {item.reasoning}
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </>
+            )}
+
+            {activeModal === 'focus' && (
+              <>
+                <div className="detail-modal-header">
+                  <div className="detail-modal-icon-wrapper green">
+                    <FiCheckCircle />
+                  </div>
+                  <div>
+                    <h3>Focus Success Analysis</h3>
+                    <p className="detail-modal-subtitle">Responsiveness analysis of triggered focus interventions</p>
+                  </div>
+                </div>
+                
+                <div className="detail-modal-body">
+                  <div className="focus-summary-section">
+                    <div className="focus-circle-gauge">
+                      <span className="gauge-number">{stats?.interventions?.successRate || 0}%</span>
+                      <span className="gauge-label">Success Rate</span>
+                    </div>
+                    
+                    <div className="focus-stats-grid">
+                      <div className="focus-stat-tile">
+                        <span className="focus-tile-num">{stats?.interventions?.total || 0}</span>
+                        <span className="focus-tile-lbl">Total Interventions</span>
+                      </div>
+                      <div className="focus-stat-tile success">
+                        <span className="focus-tile-num">{stats?.interventions?.followed || 0}</span>
+                        <span className="focus-tile-lbl">Followed (Focus Regained)</span>
+                      </div>
+                      <div className="focus-stat-tile danger">
+                        <span className="focus-tile-num">{stats?.interventions?.ignored || 0}</span>
+                        <span className="focus-tile-lbl">Ignored (Distraction Continued)</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <h4 className="section-title">Focus Timeline Log</h4>
+                  
+                  {modalLoading ? (
+                    <div className="modal-loading-wrapper">
+                      <div className="loading-spinner"></div>
+                      <span>Loading logs...</span>
+                    </div>
+                  ) : modalData.length === 0 ? (
+                    <div className="modal-empty-state">
+                      <FiCheckCircle />
+                      <p>No focus session logs available.</p>
+                    </div>
+                  ) : (
+                    <div className="focus-log-list">
+                      {modalData.map((item) => (
+                        <div key={item._id} className={`focus-log-item ${item.userResponse}`}>
+                          <div className="focus-log-indicator">
+                            {item.userResponse === 'followed' ? <FiCheck /> : item.userResponse === 'ignored' ? <FiX /> : <FiClock />}
+                          </div>
+                          <div className="focus-log-info">
+                            <div className="focus-log-top">
+                              <span className="focus-log-time">
+                                {new Date(item.createdAt).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                              </span>
+                              <span className={`focus-log-status ${item.userResponse}`}>
+                                {item.userResponse === 'followed' ? 'Success' : item.userResponse === 'ignored' ? 'Distracted' : 'No Response'}
+                              </span>
+                            </div>
+                            <p className="focus-log-message">"{item.interventionMessage}"</p>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

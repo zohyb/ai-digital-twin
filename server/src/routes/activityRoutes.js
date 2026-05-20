@@ -97,12 +97,29 @@ router.get('/stats', verifyToken, async (req, res) => {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
 
-    const logs = await ActivityLog.find({ userId: req.userId, timestamp: { $gte: today } });
+    const logs = await ActivityLog.find({ userId: req.userId, timestamp: { $gte: today } }).sort({ timestamp: 1 });
     const interventions = await Intervention.find({ userId: req.userId });
 
-    const appCounts = {};
-    logs.forEach(l => {
-      appCounts[l.appName] = (appCounts[l.appName] || 0) + 1;
+    const appSeconds = {};
+    let totalSeconds = 0;
+
+    for (let i = 0; i < logs.length; i++) {
+      const log = logs[i];
+      const nextLog = logs[i + 1];
+      let intervalSec = 30;
+
+      if (nextLog) {
+        const diff = (nextLog.timestamp - log.timestamp) / 1000;
+        intervalSec = Math.max(5, Math.min(diff, 45));
+      }
+
+      totalSeconds += intervalSec;
+      appSeconds[log.appName] = (appSeconds[log.appName] || 0) + intervalSec;
+    }
+
+    const appUsage = {};
+    Object.entries(appSeconds).forEach(([app, seconds]) => {
+      appUsage[app] = parseFloat((seconds / 60).toFixed(1));
     });
 
     let followed = 0, ignored = 0, total = interventions.length;
@@ -113,7 +130,8 @@ router.get('/stats', verifyToken, async (req, res) => {
 
     res.json({
       totalLogsToday: logs.length,
-      appUsage: appCounts,
+      totalMinutesToday: parseFloat((totalSeconds / 60).toFixed(1)),
+      appUsage,
       interventions: { total, followed, ignored, successRate: total > 0 ? Math.round((followed / total) * 100) : 0 }
     });
   } catch (err) {
